@@ -2,7 +2,7 @@ import { and, asc, count, eq, inArray, lte, sql } from 'drizzle-orm';
 import { db } from '../db/client.js';
 import { campaigns, campaignTargets, connections, contacts } from '../db/schema.js';
 import { astra, AstraErro, estadoDe } from './astra.js';
-import { base64DoUpload } from './uploads.js';
+import { base64DoUpload, audioParaEnvio } from './uploads.js';
 import { montarTexto } from './telefone.js';
 import { conversaDe, gravarMensagem, ID_BOTAO_SAIR, mesmoTelefone, TEXTO_BOTAO_SAIR } from './conversas.js';
 import {
@@ -227,9 +227,14 @@ export async function enviarConteudo(conn: Conexao, c: Conteudo, to: string, nom
     r = await astra('POST', `${base}/poll`, { to, name: texto, options: c.pollOptions, multipleAnswers: c.pollMulti }, { headers });
   } else {
     if (!c.mediaPath) throw new AstraErro('Campanha sem arquivo de mídia.', 400);
-    const corpo: Record<string, unknown> = { to, base64: base64DoUpload(c.mediaPath), mimetype: c.mediaMime || undefined, ...marcarTodos };
-    if (tipo === 'audio') corpo.ptt = true;
-    else if (texto.trim()) corpo.caption = texto;
+    let corpo: Record<string, unknown>;
+    if (tipo === 'audio') {
+      const a = audioParaEnvio(c.mediaPath, c.mediaMime); // converte p/ OGG/Opus (nota de voz) ou cai p/ áudio comum
+      corpo = { to, base64: a.base64, mimetype: a.mimetype || undefined, ptt: a.ptt, ...marcarTodos };
+    } else {
+      corpo = { to, base64: base64DoUpload(c.mediaPath), mimetype: c.mediaMime || undefined, ...marcarTodos };
+      if (texto.trim()) corpo.caption = texto;
+    }
     if (tipo === 'document') corpo.filename = c.mediaName || 'arquivo';
     r = await astra('POST', `${base}/${tipo}`, corpo, { headers, timeoutMs: 180_000 });
   }

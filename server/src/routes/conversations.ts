@@ -7,7 +7,7 @@ import { campaigns, connections, contacts, conversations, conversationTags, mess
 import { exigirEmpresa, exigirLogin, tenantDe } from '../lib/auth.js';
 import { astra, AstraErro } from '../lib/astra.js';
 import { atualizarPerfil, descadastrar, gravarMensagem, mesmoTelefone } from '../lib/conversas.js';
-import { arquivoUpload, base64DoUpload } from '../lib/uploads.js';
+import { arquivoUpload, base64DoUpload, audioParaEnvio } from '../lib/uploads.js';
 
 export const conversationsRouter = Router();
 conversationsRouter.use(exigirLogin, exigirEmpresa);
@@ -127,9 +127,14 @@ conversationsRouter.post('/:id/messages', async (req, res) => {
     if (media) {
       if (!fs.existsSync(arquivoUpload(media.path))) return res.status(400).json({ error: 'Arquivo não encontrado. Envie de novo.' });
       tipo = TIPO_POR_MIME(media.mime);
-      const corpo: Record<string, unknown> = { to: c.phone, base64: base64DoUpload(media.path), mimetype: media.mime };
-      if (tipo === 'audio') corpo.ptt = /ogg|opus|webm/.test(media.mime);
-      else if (text.trim()) corpo.caption = text;
+      let corpo: Record<string, unknown>;
+      if (tipo === 'audio') {
+        const a = audioParaEnvio(media.path, media.mime); // converte p/ OGG/Opus (nota de voz) ou cai p/ áudio comum
+        corpo = { to: c.phone, base64: a.base64, mimetype: a.mimetype || undefined, ptt: a.ptt };
+      } else {
+        corpo = { to: c.phone, base64: base64DoUpload(media.path), mimetype: media.mime };
+        if (text.trim()) corpo.caption = text;
+      }
       if (tipo === 'document') corpo.filename = media.name;
       r = await astra('POST', `${base}/${tipo}`, corpo, { timeoutMs: 180_000 });
     } else {

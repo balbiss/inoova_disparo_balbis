@@ -18,6 +18,8 @@ RUN npx tsc -p tsconfig.json && npm prune --omit=dev
 
 FROM node:22-bookworm-slim
 ENV NODE_ENV=production PORT=3020 WEB_DIR=/app/web UPLOAD_DIR=/app/uploads
+# ffmpeg: converte áudio (MP3/WAV/M4A) p/ OGG/Opus antes de mandar como nota de voz no WhatsApp
+RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY --from=api /app/node_modules ./node_modules
 COPY --from=api /app/dist ./dist
