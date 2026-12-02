@@ -116,6 +116,12 @@ export async function guardarResultado(searchId: number, csv: string, regiao?: {
   return linhas.length;
 }
 
+/** Tira um job da fila do extrator (DELETE). Nunca lança: é só limpeza. */
+function liberarJob(jobId: string | null | undefined) {
+  if (!jobId) return;
+  gmaps('DELETE', `/api/v1/jobs/${encodeURIComponent(jobId)}`).catch(() => {});
+}
+
 let rodando = false;
 async function acompanhar() {
   if (rodando || !extratorConfigurado()) return;
@@ -130,10 +136,12 @@ async function acompanhar() {
         if (st === 'ok') {
           const csv = await gmaps<string>('GET', `/api/v1/jobs/${encodeURIComponent(s.jobId)}/download`, undefined, true);
           await guardarResultado(s.id, csv, s);
-          gmaps('DELETE', `/api/v1/jobs/${encodeURIComponent(s.jobId)}`).catch(() => {}); // libera espaço no extrator
+          liberarJob(s.jobId); // libera espaço no extrator
         } else if (st === 'failed') {
+          liberarJob(s.jobId); // IMPORTANTE: tira o job da fila do extrator, senão fica "working" zumbi e trava os outros clientes
           await db.update(leadSearches).set({ status: 'failed', error: 'O Google não devolveu resultados (pode ter bloqueado temporariamente). Tente de novo em alguns minutos.', finishedAt: new Date() }).where(eq(leadSearches.id, s.id));
         } else if (Date.now() - s.createdAt.getTime() > 40 * 60_000) {
+          liberarJob(s.jobId); // IMPORTANTE: busca estourou o tempo — cancela no extrator pra não virar zumbi e travar a fila compartilhada
           await db.update(leadSearches).set({ status: 'failed', error: 'A busca demorou demais e foi cancelada. Tente com menos resultados.', finishedAt: new Date() }).where(eq(leadSearches.id, s.id));
         }
       } catch (e) {
